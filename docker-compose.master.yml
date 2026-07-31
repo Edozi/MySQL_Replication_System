@@ -1,0 +1,22 @@
+services:
+  mysql-master: #This is what is used as the DNS in docker containers...
+    build:
+      context: ./master
+      args:
+        MYSQL_VERSION: ${MYSQL_VERSION}
+
+    container_name: mysql-master
+
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+
+    ports:
+      - "3306:3306"
+      
+    volumes:
+      - mysql-master-data:/var/lib/mysql
+
+    restart: unless-stopped
+
+volumes:
+  mysql-master-data:

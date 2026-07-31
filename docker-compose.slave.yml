@@ -1,0 +1,23 @@
+services:
+  mysql-slave:
+    build:
+      context: ./slave
+      args:
+        MYSQL_VERSION: ${MYSQL_VERSION}
+
+    container_name: mysql-slave
+
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      
+
+    ports:
+      - "3307:3306"
+
+    volumes:
+      - mysql-slave-data:/var/lib/mysql
+
+    restart: unless-stopped
+
+volumes:
+  mysql-slave-data:
