@@ -143,7 +143,7 @@ get_master_status_sql() {
 get_master_status() {
 
     run_sql "$MASTER_CONTAINER" \
-        "$(get_master_status_sql)"
+        "SHOW BINARY LOG STATUS"
 
 }
 
@@ -157,7 +157,7 @@ get_remote_master_status() {
         -u"$REPLICATION_USER" \
         -p"$REPLICATION_PASSWORD" \
         -N \
-        -e "$(get_master_status_sql)"
+        -e "SHOW BINARY LOG STATUS"
 }
 
 
@@ -183,7 +183,7 @@ show_replication_status() {
         --no-defaults \
         -uroot \
         -p"$MYSQL_ROOT_PASSWORD" \
-        -e "$(get_show_replication_status_sql)"
+        -e "SHOW REPLICA STATUS\G"
 
 }
 

@@ -1,4 +1,6 @@
 [mysqld]
 server-id=1
-log-bin=mysql-bin
-binlog-format=ROW
+
+# GTID Settings
+gtid_mode=ON
+enforce-gtid-consistency=ON

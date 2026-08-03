@@ -1,9 +1,6 @@
 services:
   mysql-slave:
-    build:
-      context: ./slave
-      args:
-        MYSQL_VERSION: ${MYSQL_VERSION}
+    image: mysql:${MYSQL_VERSION}
 
     container_name: mysql-slave
 
@@ -16,6 +13,12 @@ services:
 
     volumes:
       - mysql-slave-data:/var/lib/mysql
+      - ${CONFIG_FILE}:/config/input.cnf:ro
+      - ./entrypoint.sh:/entrypoint.sh:ro
+
+    entrypoint:
+      - /bin/sh
+      - /entrypoint.sh
 
     restart: unless-stopped
 

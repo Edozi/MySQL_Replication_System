@@ -99,9 +99,13 @@ configure_replication() {
     info "MASTER Log Pos  : $MASTER_LOG_POS"
 
     if ! run_sql "$SLAVE_CONTAINER" \
-        "$(get_change_replication_sql \
-            "$MASTER_LOG_FILE" \
-            "$MASTER_LOG_POS")"
+        "STOP REPLICA;
+            RESET REPLICA ALL;
+            CHANGE REPLICATION SOURCE TO
+            SOURCE_HOST='${MASTER_HOST}',
+            SOURCE_USER='${REPLICATION_USER}',
+            SOURCE_PASSWORD='${REPLICATION_PASSWORD}',
+            SOURCE_AUTO_POSITION = 1;"
     then
         error_exit "Failed to configure replication."
     fi
@@ -117,7 +121,7 @@ start_replication() {
     info "Starting replication..."
 
     if ! run_sql "$SLAVE_CONTAINER" \
-        "$(get_start_replication_sql)"
+        "START REPLICA"
     then
         error_exit "Failed to start replication."
     fi
@@ -130,16 +134,14 @@ start_replication() {
 # Verify replication ##
 verify_replication() {
 
-    verify_replication() {
-
     print_header "Verifying Replication"
 
     if ! run_sql "$SLAVE_CONTAINER" \
-        "$(get_show_replication_status_sql)"
+        "SHOW REPLICA STATUS\G"
     then
         error_exit "Failed to verify replication."
     fi
 
-}
+
 
 }

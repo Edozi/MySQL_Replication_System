@@ -12,6 +12,8 @@ install_workflow() {
 
     validate_install_inputs
 
+    select_config_file
+
     generate_env
 
     check_docker

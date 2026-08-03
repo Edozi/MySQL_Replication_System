@@ -220,37 +220,27 @@ validate_config_file() {
 
 }
 
-
-# Prepare MySQL configuration ##
-prepare_config_file() {
-
-    local default_file
-    local active_file
-
-    if [[ "$ROLE" == "master" ]]; then
-        default_file="master/default.cnf"
-        active_file="master/active.cnf"
-    else
-        default_file="slave/default.cnf"
-        active_file="slave/active.cnf"
-    fi
+select_config_file() {
 
     if [[ -n "$CONFIG_FILE" ]]; then
 
         info "Using custom MySQL configuration."
 
-        cp "$CONFIG_FILE" "$active_file" \
-            || error_exit "Failed to copy custom configuration."
+        CONFIG_FILE="$CONFIG_FILE"
 
     else
 
         info "Using default MySQL configuration."
 
-        cp "$default_file" "$active_file" \
-            || error_exit "Failed to prepare default configuration."
+        if [[ "$ROLE" == "master" ]]; then
+            CONFIG_FILE="./master/default.cnf"
+        else
+            CONFIG_FILE="./slave/default.cnf"
+        fi
 
     fi
 
+    export CONFIG_FILE
 }
 
 ## Validate common inputs for all actions ##

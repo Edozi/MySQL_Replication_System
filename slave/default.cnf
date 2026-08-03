@@ -1,4 +1,10 @@
 [mysqld]
 server-id=2
+
+# Replica Options
 relay-log=relay-bin
 read-only=on
+
+# GTID Settings
+gtid_mode=ON
+enforce-gtid-consistency=ON

@@ -1,9 +1,6 @@
 services:
   mysql-master: #This is what is used as the DNS in docker containers...
-    build:
-      context: ./master
-      args:
-        MYSQL_VERSION: ${MYSQL_VERSION}
+    image: mysql:${MYSQL_VERSION}
 
     container_name: mysql-master
 
@@ -15,6 +12,12 @@ services:
       
     volumes:
       - mysql-master-data:/var/lib/mysql
+      - ${CONFIG_FILE}:/config/input.cnf:ro
+      - ./entrypoint.sh:/entrypoint.sh:ro
+
+    entrypoint:
+      - /bin/sh
+      - /entrypoint.sh
 
     restart: unless-stopped
 
