@@ -14,11 +14,14 @@ services:
     volumes:
       - mysql-slave-data:/var/lib/mysql
       - ${CONFIG_FILE}:/config/input.cnf:ro
-      - ./entrypoint.sh:/entrypoint.sh:ro
+      - ./entrypoint.sh:/wrapper-entrypoint.sh:ro
 
     entrypoint:
       - /bin/sh
-      - /entrypoint.sh
+      - /wrapper-entrypoint.sh
+
+    command:
+      - mysqld
 
     restart: unless-stopped
 

@@ -1,5 +1,6 @@
 [mysqld]
 server-id=1
+log-bin=mysql-bin
 
 # GTID Settings
 gtid_mode=ON

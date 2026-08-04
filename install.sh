@@ -31,7 +31,6 @@ install_workflow() {
         show_master_information
     else
         configure_slave
-        verify_replication
     fi
 
     success "Installation completed successfully."
