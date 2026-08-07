@@ -28,7 +28,6 @@ wait_for_docker() {
         error_exit "Docker has failed to start. Please start the docker service."
     fi
 
-    # success "Docker is ready."
 
 }
 
