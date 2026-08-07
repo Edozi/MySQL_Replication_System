@@ -324,11 +324,7 @@ generate_env() {
 
     local env_file
 
-    if [[ "$ROLE" == "master" ]]; then
-        env_file=".env.master"
-    else
-        env_file=".env.slave"
-    fi
+    env_file="$(get_env_file)"
 
 cat > "$env_file" <<EOF
 MYSQL_VERSION=$MYSQL_VERSION

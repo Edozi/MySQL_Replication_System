@@ -11,6 +11,8 @@ MASTER_CONTAINER="mysql-master"
 SLAVE_CONTAINER="mysql-slave"
 readonly OPERATION_ID="$(date '+%Y%m%d-%H%M%S')"
 LOG_FILE="./logs/mysql_replication_audit.log"
+MASTER_ENV_FILE=".env.master"
+SLAVE_ENV_FILE=".env.slave"
 
 # Install workflow ##
 install_workflow() {

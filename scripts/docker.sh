@@ -34,11 +34,7 @@ wait_for_docker() {
 ## Get specific .env file based on the role ##
 get_env_file() {
 
-    if [[ "$ROLE" == "master" ]]; then
-        echo ".env.master"
-    else
-        echo ".env.slave"
-    fi
+    [[ "$ROLE" == "master" ]] && echo "$MASTER_ENV_FILE" || echo "$SLAVE_ENV_FILE"
 
 }
 
