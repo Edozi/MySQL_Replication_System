@@ -2,10 +2,6 @@
 
 source scripts/utils.sh
 
-MASTER_CONTAINER="mysql-master"
-SLAVE_CONTAINER="mysql-slave"
-
-
 # Execute SQL inside a MySQL container ##
 run_sql() {
     
@@ -42,7 +38,7 @@ wait_for_mysql() {
         -p"$MYSQL_ROOT_PASSWORD" \
         -e "SELECT 1;" >/dev/null 2>&1
     do
-        info "Waiting for MySQL to accept SQL connections..."
+        info "Waiting for MySQL to accept SQL connections. Depending on the version of MySQL, this may take a few minutes..."
         sleep 2
     done
 
@@ -54,15 +50,12 @@ wait_for_mysql() {
 create_replication_user() {
 
     if ! run_sql "$MASTER_CONTAINER" "
-    CREATE USER IF NOT EXISTS '${REPLICATION_USER}'@'%';
-
-    ALTER USER '${REPLICATION_USER}'@'%'
-    IDENTIFIED
-    BY '${REPLICATION_PASSWORD}';
+    CREATE USER IF NOT EXISTS '${REPLICATION_USER}'@'$SLAVE_HOST'
+    IDENTIFIED BY '${REPLICATION_PASSWORD}';
 
     GRANT REPLICATION SLAVE, REPLICATION CLIENT
     ON *.*
-    TO '${REPLICATION_USER}'@'%';
+    TO '${REPLICATION_USER}'@'$SLAVE_HOST';
 
     FLUSH PRIVILEGES;
     "; then

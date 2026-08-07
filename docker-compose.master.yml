@@ -2,7 +2,7 @@ services:
   mysql-master: #This is what is used as the DNS in docker containers...
     image: mysql:${MYSQL_VERSION}
 
-    container_name: mysql-master
+    container_name: ${MASTER_CONTAINER}
 
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}

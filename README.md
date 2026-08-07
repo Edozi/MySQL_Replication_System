@@ -17,7 +17,6 @@ The project automates the installation, configuration, and initialization of MyS
 - Automatic retrieval of Master binary log information
 - Automatic replication configuration
 - Replication verification
-- Version-aware SQL generation
 - Idempotent user creation
 - Custom MySQL configuration support
 
@@ -28,7 +27,9 @@ The project automates the installation, configuration, and initialization of MyS
 ```
 .
 ├── install.sh
-├── manage.sh
+├── entrypoint.sh
+├── logs
+|   ├── mysql_replication_audit.log
 ├── scripts
 │   ├── docker.sh
 │   ├── mysql.sh
@@ -37,10 +38,8 @@ The project automates the installation, configuration, and initialization of MyS
 │   ├── utils.sh
 │   └── ...
 ├── master
-│   ├── Dockerfile
 │   └── active.cnf
 ├── slave
-│   ├── Dockerfile
 │   └── active.cnf
 ├── docker-compose.master.yml
 ├── docker-compose.slave.yml
@@ -98,8 +97,11 @@ cd replication-system
 ```bash
 bash install.sh \
     --role master \
+    --action install \
     --mysql-version 8.0 \
     --root-password rootpassword \
+    --master-host 192.168.**.** \
+    --slave-host 192.168.**.** \
     --replication-user replicator \
     --replication-password replicationpassword \
     --app-user application \
@@ -111,7 +113,7 @@ The installer will:
 - Build the Docker image
 - Start the MySQL container
 - Configure the Master
-- Create the replication user
+- Create the replication user using GTID mode from the default configuration file
 - Create the optional application user
 - Display the Master information
 
@@ -120,10 +122,9 @@ Example output:
 ```
 MASTER INFORMATION
 
-Host Address      : 192.168.56.101
 Replication User  : replicator
-Binary Log File   : mysql-bin.000001
-Binary Log Pos    : 157
+Master Host      : 192.168.**.***
+Slave Host      : 192.168.**.***
 ```
 
 ---
@@ -133,11 +134,12 @@ Binary Log Pos    : 157
 ```bash
 bash install.sh \
     --role slave \
+    --action install \
     --mysql-version 8.0 \
     --root-password rootpassword \
+    --master-host 192.168.56.101 \
     --replication-user replicator \
     --replication-password replicationpassword \
-    --master-host 192.168.56.101
 ```
 
 The installer will:
@@ -145,8 +147,7 @@ The installer will:
 - Build the Docker image
 - Start the Slave container
 - Wait for the Master
-- Retrieve the Master's binary log information
-- Configure replication
+- Configure replication using Source Auto Position 1
 - Start replication
 - Verify replication status
 
@@ -176,36 +177,6 @@ bash install.sh status
 
 ---
 
-# MySQL Version Support
-
-The installer automatically detects the selected version and uses the appropriate replication syntax.
-
-## MySQL 8.0
-
-Uses:
-
-```
-CHANGE MASTER TO
-START SLAVE
-STOP SLAVE
-SHOW SLAVE STATUS
-```
-
----
-
-## MySQL 8.4
-
-Uses:
-
-```
-CHANGE REPLICATION SOURCE TO
-START REPLICA
-STOP REPLICA
-SHOW REPLICA STATUS
-```
-
----
-
 # Custom Configuration
 
 A custom MySQL configuration file may be supplied during installation.
@@ -230,10 +201,10 @@ Connect to the Master:
 docker exec -it mysql-master mysql -uroot -p
 ```
 
-Verify binary logging:
+Verify GTID mode initialization:
 
 ```sql
-SHOW MASTER STATUS;
+SHOW VARIABLES LIKE 'gtid_mode';
 ```
 
 Connect to the Slave:
@@ -244,27 +215,12 @@ docker exec -it mysql-slave mysql -uroot -p
 
 Verify replication:
 
-For MySQL 8.0:
-
-```sql
-SHOW SLAVE STATUS\G
-```
-
-For MySQL 8.4:
 
 ```sql
 SHOW REPLICA STATUS\G
 ```
 
 Successful replication should report:
-
-```
-Slave_IO_Running: Yes
-Slave_SQL_Running: Yes
-```
-
-or
-
 ```
 Replica_IO_Running: Yes
 Replica_SQL_Running: Yes
@@ -341,12 +297,6 @@ SHOW MASTER STATUS;
 ```
 
 Then inspect:
-
-```sql
-SHOW SLAVE STATUS\G
-```
-
-or
 
 ```sql
 SHOW REPLICA STATUS\G

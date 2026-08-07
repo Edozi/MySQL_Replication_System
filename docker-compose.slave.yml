@@ -2,7 +2,7 @@ services:
   mysql-slave:
     image: mysql:${MYSQL_VERSION}
 
-    container_name: mysql-slave
+    container_name: ${SLAVE_CONTAINER}
 
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}

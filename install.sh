@@ -6,6 +6,11 @@ source scripts/docker.sh
 source scripts/mysql.sh
 source scripts/replication.sh
 
+## Global Container names ##
+MASTER_CONTAINER="mysql-master"
+SLAVE_CONTAINER="mysql-slave"
+readonly OPERATION_ID="$(date '+%Y%m%d-%H%M%S')"
+LOG_FILE="./logs/mysql_replication_audit.log"
 
 # Install workflow ##
 install_workflow() {
@@ -14,7 +19,9 @@ install_workflow() {
 
     select_config_file
 
-    generate_env
+    generate_env 
+
+    initialize_installation_log
 
     check_docker
 
@@ -33,6 +40,10 @@ install_workflow() {
         configure_slave
     fi
 
+    echo "Operation Result : SUCCESS" >> "$LOG_FILE"
+    echo "================================================================================" >> "$LOG_FILE"
+    echo >> "$LOG_FILE"
+
     success "Installation completed successfully."
 
 }
@@ -40,13 +51,11 @@ install_workflow() {
 # Main ##
 main() {
 
+    create_log_file
+
     parse_arguments "$@"
 
-    # Default action
-    [[ -z "$ACTION" ]] && ACTION="install"
-
-    # Validate only what every action needs
-    validate_common_inputs
+    [[ -z "$ACTION" ]] && error_exit "--action is required."
 
     case "$ACTION" in
 
@@ -89,7 +98,7 @@ main() {
             ;;
 
         *)
-            error_exit "Unknown action '$ACTION'."
+            error_exit "Unknown action '$ACTION'. Valid actions are : install, build, start, stop, restart, status, remove, rebuild."
             ;;
 
     esac

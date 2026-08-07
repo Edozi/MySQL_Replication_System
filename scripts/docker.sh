@@ -22,13 +22,13 @@ wait_for_docker() {
 
     print_header "Waiting for Docker..."
 
-    until docker info >/dev/null 2>&1
-    do
-        info "Docker is starting..."
-        sleep 2
-    done
+    if docker info >/dev/null 2>&1; then
+        success "Docker is ready."
+    else
+        error_exit "Docker has failed to start. Please start the docker service."
+    fi
 
-    success "Docker is ready."
+    # success "Docker is ready."
 
 }
 
@@ -123,6 +123,11 @@ remove_containers_and_volumes() {
 
     if docker compose --env-file "$(get_env_file)" -f "$(get_compose_file)" down -v; then
         success "Containers and volumes removed."
+        {
+            echo
+            echo "================================================================================"
+            echo
+        } >> "$LOG_FILE"
     else
         error_exit "Failed to remove containers and volumes."
     fi

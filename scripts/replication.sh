@@ -19,9 +19,9 @@ configure_master() {
 
 ## Showing the details of the master server ##
 show_master_information() {
-    echo "Master Host       : $MASTER_HOST"
     echo "Replication User  : $REPLICATION_USER"
-
+    echo "Master Host       : $MASTER_HOST"
+    echo "Slave Host        : $SLAVE_HOST"
 }
 
 
