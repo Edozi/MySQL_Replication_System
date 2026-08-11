@@ -13,8 +13,20 @@ run_sql() {
         --no-defaults \
         -uroot \
         -p"$MYSQL_ROOT_PASSWORD" \
-        -N \
         -e "$sql"
+}
+
+run_sql_value() {
+
+    local container="$1"
+    local sql="$2"
+
+    docker exec "$container" \
+        mysql \
+        --no-defaults \
+        -uroot \
+        -p"$MYSQL_ROOT_PASSWORD" \
+        -Nse "$sql"
 }
 
 
@@ -43,6 +55,22 @@ wait_for_mysql() {
     done
 
     success "MySQL is ready."
+}
+
+login_mysql() {
+
+    print_header "Logging into MySQL..."
+
+    local container
+    container="$(get_current_container)"
+
+    info "Connecting to Original Server MySQL container: $container"
+
+    docker exec -it "$container" \
+        mysql \
+        --no-defaults \
+        -uroot \
+        -p
 }
 
 

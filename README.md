@@ -156,23 +156,42 @@ The installer will:
 # Managing Containers
 
 ```
-bash install.sh start
+bash install.sh --action login
 ```
 
 ```
-bash install.sh stop
+bash install.sh --action start
 ```
 
 ```
-bash install.sh restart
+bash install.sh --action stop
 ```
 
 ```
-bash install.sh rebuild
+bash install.sh --action restart
 ```
 
 ```
-bash install.sh status
+bash install.sh --action rebuild
+```
+
+```
+bash install.sh --action status
+```
+
+```
+bash install.sh --action promote
+```
+
+## Creating a new replication user on the new master
+
+```bash
+bash install.sh \
+    --role master \
+    --action install \
+    --master-host 192.168.56.101 \
+    --replication-user replicator \
+    --replication-password replicationpassword \
 ```
 
 ---
@@ -198,7 +217,7 @@ The configuration file is copied into the Docker image during build.
 Connect to the Master:
 
 ```bash
-docker exec -it mysql-master mysql -uroot -p
+bash install.sh --action login
 ```
 
 Verify GTID mode initialization:
@@ -210,7 +229,7 @@ SHOW VARIABLES LIKE 'gtid_mode';
 Connect to the Slave:
 
 ```bash
-docker exec -it mysql-slave mysql -uroot -p
+bash install.sh --action login
 ```
 
 Verify replication:

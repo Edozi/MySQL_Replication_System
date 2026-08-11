@@ -31,12 +31,6 @@ wait_for_docker() {
 
 }
 
-## Get specific .env file based on the role ##
-get_env_file() {
-
-    [[ "$ROLE" == "master" ]] && echo "$MASTER_ENV_FILE" || echo "$SLAVE_ENV_FILE"
-
-}
 
 ## Get the compose file to be used ##
 get_compose_file() {
@@ -116,17 +110,40 @@ remove_containers_and_volumes() {
 
     print_header "Removing containers and volumes..."
 
-    if docker compose --env-file "$(get_env_file)" -f "$(get_compose_file)" down -v; then
-        success "Containers and volumes removed."
-        {
-            echo
-            echo "================================================================================"
-            echo
-        } >> "$LOG_FILE"
+    local container
+    container="$(get_current_container)"
+
+    info "Removing original server container: $container"
+
+    if docker rm -f "$container"; then
+        success "Container '$container' removed."
     else
-        error_exit "Failed to remove containers and volumes."
+        error_exit "Failed to remove container '$container'."
     fi
 
+    # Remove the corresponding Docker volume.
+    # The volume name is based on the physical container role.
+    local volume
+
+    if [[ "$container" == "$MASTER_CONTAINER" ]]; then
+        volume="mysql-master-data"
+    elif [[ "$container" == "$SLAVE_CONTAINER" ]]; then
+        volume="mysql-slave-data"
+    else
+        error_exit "Unable to determine volume for container '$container'."
+    fi
+
+    if docker volume rm "$volume" >/dev/null 2>&1; then
+        success "Volume '$volume' removed."
+    else
+        warning "Volume '$volume' was not found or could not be removed."
+    fi
+
+    {
+        echo
+        echo "================================================================================"
+        echo
+    } >> "$LOG_FILE"
 }
 
 ########################################
@@ -159,4 +176,22 @@ show_container_status() {
         error_exit "Failed to display container status."
     fi
 
+}
+
+## Get the current container based on the role ##
+get_current_container() {
+
+    case "$ROLE" in
+        master)
+            echo "$MASTER_CONTAINER"
+            ;;
+
+        slave)
+            echo "$SLAVE_CONTAINER"
+            ;;
+
+        *)
+            error_exit "Unable to determine current container for role '$ROLE'."
+            ;;
+    esac
 }

@@ -46,7 +46,10 @@ wait_for_master() {
 
     info "Waiting for MASTER..."
 
-    until docker exec "$SLAVE_CONTAINER" \
+    local container
+    container="$(get_current_container)"
+
+    until docker exec "$container" \
         mysqladmin \
         --no-defaults \
         -h"$MASTER_HOST" \
@@ -65,7 +68,7 @@ wait_for_master() {
 # Configure replication ##
 configure_replication() {
 
-    if ! run_sql "$SLAVE_CONTAINER" \
+    if ! run_sql "$(get_current_container)" \
         "STOP REPLICA;
             RESET REPLICA ALL;
             CHANGE REPLICATION SOURCE TO
@@ -87,7 +90,7 @@ start_replication() {
 
     info "Starting replication..."
 
-    if ! run_sql "$SLAVE_CONTAINER" \
+    if ! run_sql "$(get_current_container)" \
         "START REPLICA"
     then
         error_exit "Failed to start replication."
@@ -96,6 +99,19 @@ start_replication() {
     success "Replication started."
 
 }
+    
+
+## Stop replication ##
+stop_replication() {
+
+    print_header "Stopping replication..."
+
+    if run_sql "$(get_current_container)" "STOP REPLICA;"; then
+        success "Replication stopped successfully."
+    else
+        error_exit "Failed to stop replication."
+    fi
+}
 
 
 # Verify replication ##
@@ -103,15 +119,245 @@ verify_replication() {
 
     print_header "Verifying Replication"
 
-    if ! run_sql "$SLAVE_CONTAINER" \
-        "SHOW REPLICA STATUS\G"
-    then
-        error_exit "Failed to verify replication."
+    local container
+    container="$(get_current_container)"
+
+    local status
+    status=$(run_sql "$container" \
+        "SHOW REPLICA STATUS\G")
+
+    if [[ -z "$status" ]]; then
+        error_exit "Replication is not configured."
     fi
 
+    local io_running
+    local sql_running
+    local last_io_error
+    local last_sql_error
 
-    success "Replication is active and running."
+    io_running=$(grep 'Replica_IO_Running:' <<< "$status" | awk -F': ' '{print $2}' | xargs)
+    sql_running=$(grep 'Replica_SQL_Running:' <<< "$status" | awk -F': ' '{print $2}' | xargs)
 
+    last_io_error=$(grep 'Last_IO_Error:' <<< "$status" | cut -d':' -f2- | xargs)
+    last_sql_error=$(grep 'Last_SQL_Error:' <<< "$status" | cut -d':' -f2- | xargs)
 
+    info "IO thread status: '$io_running'"
+    info "SQL thread status: '$sql_running'"
 
+    if [[ "$io_running" != "Yes" ]]; then
+        error_exit "Replica I/O thread is not running."
+    fi
+
+    if [[ "$sql_running" != "Yes" ]]; then
+        error_exit "Replica SQL thread is not running."
+    fi
+
+    if [[ -n "$last_io_error" ]]; then
+        error_exit "Replica I/O error detected: $last_io_error"
+    fi
+
+    if [[ -n "$last_sql_error" ]]; then
+        error_exit "Replica SQL error detected: $last_sql_error"
+    fi
+
+    success "Replication verified successfully."
 }
+
+
+
+## Disable read-only mode ##
+disable_read_only() {
+
+    print_header "Disabling read-only mode..."
+
+    local container
+    container="$(get_current_container)"
+
+    if ! run_sql "$container" "
+        SET GLOBAL super_read_only = OFF;
+        SET GLOBAL read_only = OFF;
+    "; then
+        error_exit "Failed to disable read-only mode."
+    fi
+
+    local read_only
+    local super_read_only
+
+    read_only=$(run_sql_value "$container" \
+        "SELECT @@GLOBAL.read_only;")
+
+    super_read_only=$(run_sql_value "$container" \
+        "SELECT @@GLOBAL.super_read_only;")
+
+    info "read_only=$read_only"
+    info "super_read_only=$super_read_only"
+
+    if [[ "$read_only" != "0" || "$super_read_only" != "0" ]]; then
+        error_exit \
+            "Failed to disable read-only mode. " \
+            "read_only=$read_only, super_read_only=$super_read_only"
+    fi
+
+    
+    success "Read-only mode disabled successfully."
+}
+
+
+## Promote slave to master ##
+promote_slave() {
+
+    print_header "Promoting slave to master..."
+
+    if ! run_sql "$(get_current_container)" "
+        SELECT CASE
+            WHEN @@GLOBAL.read_only = 0
+             AND @@GLOBAL.super_read_only = 0
+            THEN 1
+            ELSE 0
+        END AS writable;
+    " | grep -q "1"; then
+
+        error_exit "Server could not be promoted because it is still read-only."
+    fi
+
+    success "Slave successfully promoted to master."
+}
+
+
+## Update environment after promotion ##
+update_environment_after_promotion() {
+
+    print_header "Updating environment after promotion..."
+
+    local env_file="$ENV_FILE"
+
+    local old_master_host="$MASTER_HOST"
+    local old_master_container="$MASTER_CONTAINER"
+
+    local old_slave_host="$SLAVE_HOST"
+    local old_slave_container="$SLAVE_CONTAINER"
+
+    CURRENT_ROLE="master"
+    ROLE="master"
+
+    MASTER_HOST="$old_slave_host"
+    MASTER_CONTAINER="$old_slave_container"
+
+    SLAVE_HOST="$old_master_container"
+    SLAVE_CONTAINER="$old_master_container"
+
+    cat > "$env_file" <<EOF
+MYSQL_VERSION=$MYSQL_VERSION
+MYSQL_ROOT_PASSWORD=$MYSQL_ROOT_PASSWORD
+
+CURRENT_ROLE=$CURRENT_ROLE
+CURRENT_HOST=$CURRENT_HOST
+
+REPLICATION_USER=
+REPLICATION_PASSWORD=
+
+MASTER_HOST=$MASTER_HOST
+MASTER_CONTAINER=$MASTER_CONTAINER
+
+SLAVE_HOST=
+SLAVE_CONTAINER=$SLAVE_CONTAINER
+
+APP_USER=$APP_USER
+APP_PASSWORD=$APP_PASSWORD
+
+CONFIG_FILE=$CONFIG_FILE
+EOF
+
+    chmod 600 "$env_file"
+
+    success "Environment updated successfully."
+}
+
+
+## Show promotion information ##
+show_promotion_information() {
+
+    print_header "Promotion completed"
+
+    echo
+    echo "The slave server has been promoted to master."
+    echo
+    echo "New Master"
+    echo "-----------"
+    echo "Host           : $CURRENT_HOST"
+    echo "Container      : $MASTER_CONTAINER"
+    echo
+    echo "Former Master"
+    echo "-------------"
+    echo "Host           : TO BE REINITIALIZED"
+    echo "Container      : $SLAVE_CONTAINER"
+    echo
+    echo "Replication"
+    echo "-----------"
+    echo "Replication is TO BE REINITIALIZED"
+    echo
+    echo "Application traffic should be directed to:"
+    echo "$CURRENT_HOST"
+    echo
+
+    success "Promotion information displayed."
+}
+
+
+## Workflow to create replication after promotion ##
+create_replication() {
+
+    print_header "Creating replication client..."
+
+    local container
+    container="$(get_current_container)"
+
+    info "Creating replication user '$REPLICATION_USER'..."
+    info "Replication access restricted to: $SLAVE_HOST"
+
+    if ! run_sql "$container" "
+        CREATE USER IF NOT EXISTS
+        '$REPLICATION_USER'@'$SLAVE_HOST'
+        IDENTIFIED BY '$REPLICATION_PASSWORD';
+
+        ALTER USER
+        '$REPLICATION_USER'@'$SLAVE_HOST'
+        IDENTIFIED BY '$REPLICATION_PASSWORD';
+
+        GRANT REPLICATION SLAVE, REPLICATION CLIENT
+        ON *.*
+        TO '$REPLICATION_USER'@'$SLAVE_HOST';
+
+        FLUSH PRIVILEGES;
+    "; then
+
+        error_exit "Failed to create replication client."
+    fi
+
+    success "Replication client created successfully."
+
+    info "Verifying replication privileges..."
+
+    if ! run_sql "$container" "
+        SHOW GRANTS FOR
+        '$REPLICATION_USER'@'$SLAVE_HOST';
+    "; then
+
+        error_exit "Failed to verify replication client."
+    fi
+
+    success "Replication client verified successfully."
+}
+
+## Updating environment after replication creation ##
+update_environment_after_replication() {
+
+    info "Updating environment file..."
+
+    sed -i "s/^REPLICATION_USER=.*/REPLICATION_USER=$REPLICATION_USER/" "$ENV_FILE"
+    sed -i "s/^REPLICATION_PASSWORD=.*/REPLICATION_PASSWORD=$REPLICATION_PASSWORD/" "$ENV_FILE"
+    sed -i "s/^SLAVE_HOST=.*/SLAVE_HOST=$SLAVE_HOST/" "$ENV_FILE"
+
+    success "Environment file updated successfully."
+}
+

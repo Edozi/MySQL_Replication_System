@@ -39,6 +39,9 @@ pip-delete-this-directory.txt
 # Audit logs
 logs/
 
+# Environment variables folder
+env_files/
+
 # Unit test / coverage reports
 htmlcov/
 .tox/

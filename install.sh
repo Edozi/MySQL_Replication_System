@@ -11,8 +11,10 @@ MASTER_CONTAINER="mysql-master"
 SLAVE_CONTAINER="mysql-slave"
 readonly OPERATION_ID="$(date '+%Y%m%d-%H%M%S')"
 LOG_FILE="./logs/mysql_replication_audit.log"
-MASTER_ENV_FILE=".env.master"
-SLAVE_ENV_FILE=".env.slave"
+# MASTER_ENV_FILE=".env.master"
+# SLAVE_ENV_FILE=".env.slave"
+ENV_FILE=".env"
+ROLE_CONFIG_FILE="./config/role.cnf"
 
 # Install workflow ##
 install_workflow() {
@@ -35,6 +37,8 @@ install_workflow() {
 
     wait_for_mysql
 
+    apply_role_state
+
     if [[ "$ROLE" == "master" ]]; then
         configure_master
         show_master_information
@@ -50,6 +54,63 @@ install_workflow() {
 
 }
 
+## Workflow to promote slave to master ##
+promote_workflow() {
+
+    validate_promote
+
+    confirm_promotion
+
+    stop_replication
+
+    disable_read_only
+
+    promote_slave
+
+    update_environment_after_promotion
+
+    show_promotion_information
+
+    success "Slave promoted to master."
+}
+
+## Replication workflow on the new master after promotion ##
+create_replication_workflow() {
+
+    validate_create_replication
+
+    create_replication
+
+    update_environment_after_replication
+
+    log_action "SUCCESS" \
+        "Replication client created successfully for slave host $SLAVE_HOST."
+}
+
+## Workflow to rejoin former master as slave ##
+rejoin_workflow() {
+
+    validate_rejoin
+
+    confirm_rejoin
+
+    enable_read_only
+
+    configure_replication_source
+
+    start_replication
+
+    wait_for_replication
+
+    verify_replication
+
+    update_environment_after_rejoin
+
+    log_action "SUCCESS" \
+        "Former master successfully rejoined as slave."
+}
+
+
 # Main ##
 main() {
 
@@ -59,6 +120,12 @@ main() {
 
     [[ -z "$ACTION" ]] && error_exit "--action is required."
 
+    [[ -z "$ROLE" ]] && error_exit "--role is required."
+
+    if [[ "$ACTION" != "install" ]]; then
+        load_environment
+    fi
+
     case "$ACTION" in
 
         install)
@@ -66,38 +133,63 @@ main() {
             ;;
 
         build)
+            validate_current_role
             check_docker
             wait_for_docker
             build_images
             ;;
 
         start)
+            validate_current_role
             check_docker
             wait_for_docker
             start_containers
+            apply_role_state
             ;;
 
         stop)
+            validate_current_role
             stop_containers
             ;;
 
         restart)
+            validate_current_role
             restart_containers
+            apply_role_state
             ;;
 
         status)
+            validate_current_role
             show_container_status
             ;;
 
         remove)
+            validate_current_role
             remove_containers_and_volumes
             ;;
 
         rebuild)
+            validate_current_role
             check_docker
             wait_for_docker
             rebuild_containers
+            apply_role_state
             ;;
+
+        promote)
+            validate_current_role
+            promote_workflow
+            ;;
+
+        login)
+        validate_current_role
+        login_mysql
+        ;;
+
+        create-replication)
+        validate_current_role
+        create_replication_workflow
+        ;;
 
         *)
             error_exit "Unknown action '$ACTION'. Valid actions are : install, build, start, stop, restart, status, remove, rebuild."

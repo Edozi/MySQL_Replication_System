@@ -234,11 +234,10 @@ warn_if_unused() {
 ## Validate role-specific options ##
 validate_role_options() {
 
-    if [[ "$ROLE" == "master" ]]; then
-
-        [[ -z "$SLAVE_HOST" ]] && \
+    if [[ "$ACTION" == "install" || "$ACTION" == "rejoin" ]]; then
+        if [[ "$ROLE" == "master" && -z "$SLAVE_HOST" ]]; then
             error_exit "Slave host is required."
-
+        fi
     fi
 
     if [[ "$ROLE" == "slave" ]]; then
@@ -248,6 +247,25 @@ validate_role_options() {
         warn_if_unused "--slave-host" "$SLAVE_HOST"
 
     fi
+
+    # Action-specific validation
+    case "$ACTION" in
+
+        promote)
+            if [[ "$ROLE" != "slave" ]]; then
+                error_exit \
+                    "The 'promote' action can only be performed on a slave server."
+            fi
+            ;;
+
+        rejoin)
+            if [[ "$ROLE" != "master" ]]; then
+                error_exit \
+                    "The 'rejoin' action can only be performed on a master server."
+            fi
+            ;;
+
+    esac
 
 }
 
@@ -298,8 +316,132 @@ select_config_file() {
     export CONFIG_FILE
 }
 
+## Validate that the current CLI role matches the stored role in the .env file ##
+validate_current_role() {
 
-## Run all validations ##
+    local env_file
+    local stored_role
+
+    env_file="$(get_env_file)"
+
+    if [[ ! -f "$env_file" ]]; then
+        error_exit "Environment file '$env_file' does not exist."
+    fi
+
+    stored_role=$(grep '^CURRENT_ROLE=' "$env_file" | cut -d '=' -f2-)
+
+    if [[ -z "$stored_role" ]]; then
+        error_exit "CURRENT_ROLE is missing from $env_file."
+    fi
+
+    if [[ "$ROLE" != "$stored_role" ]]; then
+        error_exit \
+            "Role mismatch: CLI specifies '$ROLE', but environment specifies '$stored_role'."
+    fi
+}
+
+
+## Validate replica status ##
+validate_replica_status() {
+
+    info "Validating replica status..."
+
+    local status
+
+    local container
+    container="$(get_current_container)"
+
+    status=$(run_sql "$container" \
+            "SHOW REPLICA STATUS\G")
+
+    if [[ -z "$status" ]]; then
+        error_exit "This server is not configured as a replica."
+    fi
+
+    local io_running
+    local sql_running
+    local last_io_error
+    local last_sql_error
+
+    io_running=$(grep 'Replica_IO_Running:' <<< "$status" | awk -F': ' '{print $2}' | xargs)
+    sql_running=$(grep 'Replica_SQL_Running:' <<< "$status" | awk -F': ' '{print $2}' | xargs)
+
+    last_io_error=$(grep 'Last_IO_Error:' <<< "$status" | cut -d':' -f2- | xargs)
+    last_sql_error=$(grep 'Last_SQL_Error:' <<< "$status" | cut -d':' -f2- | xargs)
+
+    info "IO thread status: '$io_running'"
+    info "SQL thread status: '$sql_running'"
+
+    if [[ "$io_running" == "Yes" ]]; then
+        error_exit "Replica I/O thread is still running so MASTER is still available."
+    fi
+
+    if [[ "$sql_running" != "Yes" ]]; then
+        error_exit "Replica SQL thread is not running."
+    fi
+
+    success "Replica status is healthy."
+}
+
+
+## Validate GTID state for promotion ##
+validate_gtid_for_promotion() {
+
+    info "Validating GTID configuration..."
+
+    local gtid_mode
+
+    local container
+    container="$(get_current_container)"
+
+    gtid_mode=$(run_sql_value "$container" \
+        "SELECT @@GLOBAL.gtid_mode;")
+
+    info "GTID mode returned: '$gtid_mode'"
+
+    if [[ "$gtid_mode" != "ON" ]]; then
+        error_exit \
+            "GTID mode is not enabled. Promotion cannot continue."
+    fi
+
+    local gtid_executed
+
+    gtid_executed=$(run_sql_value "$container" \
+        "SELECT @@GLOBAL.gtid_executed;")
+
+    if [[ -z "$gtid_executed" ]]; then
+        error_exit \
+            "No executed GTID set was found. Promotion cannot continue."
+    fi
+
+    success "GTID state is valid."
+}
+
+
+## Validate GTID state ##
+validate_gtid_state() {
+
+    local operation="$1"
+
+    case "$operation" in
+
+        promote)
+            validate_gtid_for_promotion
+            ;;
+
+        rejoin)
+            validate_gtid_for_rejoin
+            ;;
+
+        *)
+            error_exit "Unknown GTID validation operation: $operation"
+            ;;
+
+    esac
+}
+
+
+## Run all validations for the installation action ##
 validate_install_inputs() {
 
     validate_required_fields
@@ -316,6 +458,46 @@ validate_install_inputs() {
 
 }
 
+## Run all validations for the promotion action ##
+validate_promote() {
+
+    info "Validating promotion..."
+
+    validate_role_options
+    validate_current_role
+    validate_replica_status
+    validate_gtid_state "promote"
+
+    success "Promotion validation completed successfully."
+}
+
+
+
+## Confirm promotion ##
+confirm_promotion() {
+
+    echo
+    warning "You are about to promote this slave server to MASTER."
+    warning "This operation will change the replication topology."
+    echo
+
+    read -r -p "Do you want to continue? [yes/no]: " confirmation
+
+    case "$confirmation" in
+        yes|YES|Yes)
+            info "Promotion confirmed."
+            ;;
+
+        no|NO|No)
+            info "Promotion cancelled by user."
+            exit 0
+            ;;
+
+        *)
+            error_exit "Invalid response. Please enter 'yes' or 'no'."
+            ;;
+    esac
+}
 
 ## Generate .env file ##
 generate_env() {
@@ -329,7 +511,8 @@ generate_env() {
 cat > "$env_file" <<EOF
 MYSQL_VERSION=$MYSQL_VERSION
 MYSQL_ROOT_PASSWORD=$MYSQL_ROOT_PASSWORD
-MYSQL_ROLE=$ROLE
+CURRENT_ROLE=$ROLE
+CURRENT_HOST=$(get_current_host)
 REPLICATION_USER=$REPLICATION_USER
 REPLICATION_PASSWORD=$REPLICATION_PASSWORD
 MASTER_HOST=$MASTER_HOST
@@ -406,5 +589,32 @@ Slave Container   : $SLAVE_CONTAINER
 --------------------------------------------------------------------------------
 EOF
 
+}
+
+## Validating replication client creation ##
+validate_create_replication() {
+
+    info "Validating replication client configuration..."
+
+    if [[ "$CURRENT_ROLE" != "master" ]]; then
+        error_exit "Replication client can only be created on a master server."
+    fi
+
+    if [[ -z "$SLAVE_HOST" ]]; then
+        error_exit \
+            "--slave-host is required when creating a replication client."
+    fi
+
+    if [[ -z "$REPLICATION_USER" ]]; then
+        error_exit \
+            "--replication-user is required."
+    fi
+
+    if [[ -z "$REPLICATION_PASSWORD" ]]; then
+        error_exit \
+            "--replication-password is required."
+    fi
+
+    success "Replication client configuration is valid."
 }
 
