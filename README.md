@@ -19,6 +19,8 @@ The project automates the installation, configuration, and initialization of MyS
 - Replication verification
 - Idempotent user creation
 - Custom MySQL configuration support
+- Promotion of Slave to Master if the original master is down
+- Rejoining of the Master as a Slave server for replication
 
 ---
 
@@ -43,8 +45,7 @@ The project automates the installation, configuration, and initialization of MyS
 │   └── active.cnf
 ├── docker-compose.master.yml
 ├── docker-compose.slave.yml
-├── .env.master
-├── .env.slave
+├── .env
 └── README.md
 ```
 
@@ -189,9 +190,22 @@ bash install.sh --action promote
 bash install.sh \
     --role master \
     --action install \
-    --master-host 192.168.56.101 \
+    --slave-host 192.168.**.*** \
     --replication-user replicator \
     --replication-password replicationpassword \
+```
+
+---
+
+##  Rejoining the former master as a new slave
+
+```bash
+bash install.sh \
+    --role master \
+    --action rejoin \
+    --master-host 192.168.x.xxx \
+    --replication-user repluser \
+    --replication-password replpassword \
 ```
 
 ---

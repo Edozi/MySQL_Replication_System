@@ -26,22 +26,44 @@ Usage:
     --mysql-version 8.0 
     --root-password root123 
     --master-host 192.168.x.xxx 
+    --slave-host 192.168.x.xxx
     --replication-user repluser
     --replication-password replpassword
 
+    
     Optional:
     --config-file <path>
     --app-user <username> (For Master only)
     --app-password <password> (For Master only)
 
     --- (Management Processes) ---
-./install.sh --role master --action build
-./install.sh --role master --action start
-./install.sh --role master --action stop
-./install.sh --role master --action restart
-./install.sh --role master --action status
-./install.sh --role master --action remove
-./install.sh --role master --action rebuild
+    Creating a replication client on the new master after promotion:
+    ./install.sh 
+    --role master 
+    --action create-replication
+    --slave-host 192.168.x.xxx 
+    --replication-user repluser
+    --replication-password replpassword
+
+    Rejoining the former master as a new slave:
+    ./install.sh 
+    --role master 
+    --action rejoin
+    --master-host 192.168.x.xxx 
+    --replication-user repluser
+    --replication-password replpassword
+
+
+./install.sh --role master/slave --action login
+./install.sh --role master/slave --action build
+./install.sh --role master/slave --action start
+./install.sh --role master/slave --action stop
+./install.sh --role master/slave --action restart
+./install.sh --role master/slave --action status
+./install.sh --role master/slave --action remove
+./install.sh --role master/slave --action rebuild
+
+./install.sh --role slave --action promote
 
 EOF
 
@@ -55,6 +77,13 @@ require_argument() {
 
 ## Parse command-line arguments ##
 parse_arguments() {
+
+    
+    REPLICATION_USER_PROVIDED=false
+    REPLICATION_PASSWORD_PROVIDED=false
+    MASTER_HOST_PROVIDED=false
+    SLAVE_HOST_PROVIDED=false
+    
 
     if [[ $# -eq 0 ]]; then
         usage
@@ -92,24 +121,28 @@ parse_arguments() {
             --replication-user)
                 require_argument "$@"
                 REPLICATION_USER="$2"
+                REPLICATION_USER_PROVIDED=true
                 shift 2
                 ;;
 
             --replication-password)
                 require_argument "$@"
                 REPLICATION_PASSWORD="$2"
+                REPLICATION_PASSWORD_PROVIDED=true
                 shift 2
                 ;;
 
             --master-host)
                 require_argument "$@"
                 MASTER_HOST="$2"
+                MASTER_HOST_PROVIDED=true
                 shift 2
                 ;;
 
             --slave-host)
                 require_argument "$@"
                 SLAVE_HOST="$2"
+                SLAVE_HOST_PROVIDED=true
                 shift 2
                 ;;
 
@@ -161,6 +194,9 @@ validate_required_fields() {
 
     [[ -z "$MASTER_HOST" ]] && \
             error_exit "Master host is required."
+
+    [[ -z "$SLAVE_HOST" ]] && \
+            error_exit "Slave host is required."
 
     [[ -z "$REPLICATION_USER" ]] && \
             error_exit "Replication user is required."
@@ -234,17 +270,10 @@ warn_if_unused() {
 ## Validate role-specific options ##
 validate_role_options() {
 
-    if [[ "$ACTION" == "install" || "$ACTION" == "rejoin" ]]; then
-        if [[ "$ROLE" == "master" && -z "$SLAVE_HOST" ]]; then
-            error_exit "Slave host is required."
-        fi
-    fi
-
     if [[ "$ROLE" == "slave" ]]; then
 
         warn_if_unused "--app-user" "$APP_USER"
         warn_if_unused "--app-password" "$APP_PASSWORD"
-        warn_if_unused "--slave-host" "$SLAVE_HOST"
 
     fi
 
@@ -380,7 +409,7 @@ validate_replica_status() {
         error_exit "Replica SQL thread is not running."
     fi
 
-    success "Replica status is healthy."
+    success "Replica status is down."
 }
 
 
@@ -412,6 +441,36 @@ validate_gtid_for_promotion() {
     if [[ -z "$gtid_executed" ]]; then
         error_exit \
             "No executed GTID set was found. Promotion cannot continue."
+    fi
+
+    success "GTID state is valid."
+}
+
+validate_gtid_for_rejoin() {
+
+    info "Validating GTID configuration..."
+
+    local container
+    container="$(get_current_container)"
+
+    local gtid_mode
+    gtid_mode=$(run_sql "$container" \
+        "SELECT @@GLOBAL.gtid_mode;" | tail -n 1 | xargs)
+
+    info "GTID mode returned: '$gtid_mode'"
+
+    if [[ "$gtid_mode" != "ON" ]]; then
+        error_exit \
+            "GTID mode is not enabled. Rejoin cannot continue."
+    fi
+
+    local gtid_executed
+    gtid_executed=$(run_sql "$container" \
+        "SELECT @@GLOBAL.gtid_executed;" | tail -n 1 | xargs)
+
+    if [[ -z "$gtid_executed" ]]; then
+        error_exit \
+            "No executed GTID set was found. Rejoin cannot continue."
     fi
 
     success "GTID state is valid."
@@ -476,10 +535,10 @@ validate_promote() {
 ## Confirm promotion ##
 confirm_promotion() {
 
-    echo
+    echo "------------------------"
     warning "You are about to promote this slave server to MASTER."
     warning "This operation will change the replication topology."
-    echo
+    echo "------------------------"
 
     read -r -p "Do you want to continue? [yes/no]: " confirmation
 
@@ -511,16 +570,22 @@ generate_env() {
 cat > "$env_file" <<EOF
 MYSQL_VERSION=$MYSQL_VERSION
 MYSQL_ROOT_PASSWORD=$MYSQL_ROOT_PASSWORD
+
 CURRENT_ROLE=$ROLE
 CURRENT_HOST=$(get_current_host)
+
 REPLICATION_USER=$REPLICATION_USER
 REPLICATION_PASSWORD=$REPLICATION_PASSWORD
+
 MASTER_HOST=$MASTER_HOST
 MASTER_CONTAINER=$MASTER_CONTAINER
+
 SLAVE_HOST=$SLAVE_HOST
 SLAVE_CONTAINER=$SLAVE_CONTAINER
+
 APP_USER=$APP_USER
 APP_PASSWORD=$APP_PASSWORD
+
 CONFIG_FILE=$CONFIG_FILE
 EOF
 
@@ -529,18 +594,16 @@ EOF
 }
 
 
-########################################
-# Create audit log file
-########################################
+
+## Create audit log file ##
 create_log_file() {
 
     mkdir -p "$(dirname "$LOG_FILE")"
 
 }
 
-########################################
-# Initialize audit log
-########################################
+
+## Initialize audit log ##
 initialize_installation_log() {
 
     local client_source="LOCAL"
@@ -600,17 +663,17 @@ validate_create_replication() {
         error_exit "Replication client can only be created on a master server."
     fi
 
-    if [[ -z "$SLAVE_HOST" ]]; then
+    if [[ "$SLAVE_HOST_PROVIDED" != true ]]; then
         error_exit \
             "--slave-host is required when creating a replication client."
     fi
 
-    if [[ -z "$REPLICATION_USER" ]]; then
+    if [[ "$REPLICATION_USER_PROVIDED" != true ]]; then
         error_exit \
             "--replication-user is required."
     fi
 
-    if [[ -z "$REPLICATION_PASSWORD" ]]; then
+    if [[ "$REPLICATION_PASSWORD_PROVIDED" != true ]]; then
         error_exit \
             "--replication-password is required."
     fi
@@ -618,3 +681,60 @@ validate_create_replication() {
     success "Replication client configuration is valid."
 }
 
+
+## Validating rejoin operation ##
+validate_rejoin() {
+
+    info "Validating rejoin configuration..."
+
+    validate_role_options
+
+    if [[ "$MASTER_HOST_PROVIDED" != true ]]; then
+        error_exit \
+            "--master-host must be explicitly provided when rejoining."
+    fi
+
+    if [[ "$REPLICATION_USER_PROVIDED" != true ]]; then
+        error_exit \
+            "--replication-user must be explicitly provided when rejoining."
+    fi
+
+    if [[ "$REPLICATION_PASSWORD_PROVIDED" != true ]]; then
+        error_exit \
+            "--replication-password must be explicitly provided when rejoining."
+    fi
+
+    validate_gtid_state "rejoin"
+
+    
+
+    success "Rejoin configuration is valid."
+}
+
+## Confirm rejoin ##
+confirm_rejoin() {
+
+    echo "------------------------"
+    warning "You are about to rejoin this server as a slave."
+    warning "This operation will change the replication topology."
+    echo "------------------------"
+    warning "MAKE SURE THAT THE REPLICATION CLIENT HAS BEEN CONFIGURED TO ALLOW THIS SERVER ACCESS."
+    echo "------------------------"
+
+    read -r -p "Do you want to continue? [yes/no]: " confirmation
+
+    case "$confirmation" in
+        yes|YES|Yes)
+            info "Rejoin confirmed."
+            ;;
+
+        no|NO|No)
+            info "Rejoin cancelled by user."
+            exit 0
+            ;;
+
+        *)
+            error_exit "Invalid response. Please enter 'yes' or 'no'."
+            ;;
+    esac
+}

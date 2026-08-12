@@ -34,7 +34,7 @@ error_exit() {
         echo
     } >> "$LOG_FILE"
 
-    echo "[ERROR] $message"
+    echo "[ERROR] $*" >&2
 
     exit 1
 }
@@ -48,8 +48,6 @@ check_command() {
 
 ## Get specific .env file based on the role ##
 get_env_file() {
-
-    # [[ "$ROLE" == "master" ]] && echo "$MASTER_ENV_FILE" || echo "$SLAVE_ENV_FILE"
 
     echo "$ENV_FILE"
 }
@@ -78,6 +76,7 @@ get_current_container() {
 
     master_exists=$(docker ps -a --format '{{.Names}}' | grep -Fx "$MASTER_CONTAINER" || true)
     slave_exists=$(docker ps -a --format '{{.Names}}' | grep -Fx "$SLAVE_CONTAINER" || true)
+
 
     if [[ -n "$master_exists" && -n "$slave_exists" ]]; then
         error_exit "Both master and slave containers exist on this server. Unable to determine current container."

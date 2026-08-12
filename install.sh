@@ -11,8 +11,6 @@ MASTER_CONTAINER="mysql-master"
 SLAVE_CONTAINER="mysql-slave"
 readonly OPERATION_ID="$(date '+%Y%m%d-%H%M%S')"
 LOG_FILE="./logs/mysql_replication_audit.log"
-# MASTER_ENV_FILE=".env.master"
-# SLAVE_ENV_FILE=".env.slave"
 ENV_FILE=".env"
 ROLE_CONFIG_FILE="./config/role.cnf"
 
@@ -96,11 +94,9 @@ rejoin_workflow() {
 
     enable_read_only
 
-    configure_replication_source
+    configure_replication
 
     start_replication
-
-    wait_for_replication
 
     verify_replication
 
@@ -116,15 +112,20 @@ main() {
 
     create_log_file
 
+    # Parse CLI arguments first so we know the action.
     parse_arguments "$@"
 
     [[ -z "$ACTION" ]] && error_exit "--action is required."
-
     [[ -z "$ROLE" ]] && error_exit "--role is required."
 
+    # Existing installations use their environment as the baseline.
     if [[ "$ACTION" != "install" ]]; then
         load_environment
     fi
+
+    # Apply CLI arguments again as the final override layer.
+    parse_arguments "$@"
+
 
     case "$ACTION" in
 
@@ -144,6 +145,7 @@ main() {
             check_docker
             wait_for_docker
             start_containers
+            wait_for_mysql
             apply_role_state
             ;;
 
@@ -155,6 +157,7 @@ main() {
         restart)
             validate_current_role
             restart_containers
+            wait_for_mysql
             apply_role_state
             ;;
 
@@ -173,6 +176,7 @@ main() {
             check_docker
             wait_for_docker
             rebuild_containers
+            wait_for_mysql
             apply_role_state
             ;;
 
@@ -182,17 +186,22 @@ main() {
             ;;
 
         login)
-        validate_current_role
-        login_mysql
-        ;;
+            validate_current_role
+            login_mysql
+            ;;
 
         create-replication)
-        validate_current_role
-        create_replication_workflow
-        ;;
+            validate_current_role
+            create_replication_workflow
+            ;;
+
+        rejoin)
+            validate_current_role
+            rejoin_workflow
+            ;;
 
         *)
-            error_exit "Unknown action '$ACTION'. Valid actions are : install, build, start, stop, restart, status, remove, rebuild."
+            error_exit "Unknown action '$ACTION'. Valid actions are : install, build, start, stop, restart, status, remove, rebuild, promote, login, create-replication, rejoin."
             ;;
 
     esac

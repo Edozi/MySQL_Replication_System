@@ -75,7 +75,8 @@ configure_replication() {
             SOURCE_HOST='${MASTER_HOST}',
             SOURCE_USER='${REPLICATION_USER}',
             SOURCE_PASSWORD='${REPLICATION_PASSWORD}',
-            SOURCE_AUTO_POSITION = 1;"
+            SOURCE_AUTO_POSITION = 1,
+            GET_SOURCE_PUBLIC_KEY = 1;"
     then
         error_exit "Failed to configure replication."
     fi
@@ -145,24 +146,65 @@ verify_replication() {
     info "SQL thread status: '$sql_running'"
 
     if [[ "$io_running" != "Yes" ]]; then
+        warning "Replica I/O error detected: $last_io_error"
         error_exit "Replica I/O thread is not running."
     fi
 
     if [[ "$sql_running" != "Yes" ]]; then
+        warning "Replica SQL error detected: $last_sql_error"
         error_exit "Replica SQL thread is not running."
     fi
 
-    if [[ -n "$last_io_error" ]]; then
-        error_exit "Replica I/O error detected: $last_io_error"
+    if [[ "$last_io_error" != "" ]]; then
+        warning "Replica I/O error: $last_io_error"
+        error_exit "Replication I/O error detected."
     fi
 
-    if [[ -n "$last_sql_error" ]]; then
-        error_exit "Replica SQL error detected: $last_sql_error"
+    if [[ "$last_sql_error" != "" ]]; then
+        warning "Replica SQL error: $last_sql_error"
+        error_exit "Replication SQL error detected."
     fi
 
     success "Replication verified successfully."
 }
 
+
+## Enable read-only mode ##
+enable_read_only() {
+
+    print_header "Enabling read-only mode..."
+
+    local container
+    container="$(get_current_container)"
+
+    if ! run_sql "$container" "
+        SET GLOBAL super_read_only = ON;
+        SET GLOBAL read_only = ON;
+    "; then
+        error_exit "Failed to enable read-only mode."
+    fi
+
+    local read_only
+    local super_read_only
+
+    read_only=$(run_sql_value "$container" \
+        "SELECT @@GLOBAL.read_only;")
+
+    super_read_only=$(run_sql_value "$container" \
+        "SELECT @@GLOBAL.super_read_only;")
+
+    info "read_only=$read_only"
+    info "super_read_only=$super_read_only"
+
+    if [[ "$read_only" != "1" || "$super_read_only" != "1" ]]; then
+        error_exit \
+            "Failed to enable read-only mode. " \
+            "read_only=$read_only, super_read_only=$super_read_only"
+    fi
+
+    
+    success "Read-only mode enabled successfully."
+}
 
 
 ## Disable read-only mode ##
@@ -231,19 +273,19 @@ update_environment_after_promotion() {
 
     local env_file="$ENV_FILE"
 
-    local old_master_host="$MASTER_HOST"
-    local old_master_container="$MASTER_CONTAINER"
-
-    local old_slave_host="$SLAVE_HOST"
-    local old_slave_container="$SLAVE_CONTAINER"
-
-    CURRENT_ROLE="master"
-    ROLE="master"
-
-    MASTER_HOST="$old_slave_host"
-    MASTER_CONTAINER="$old_slave_container"
-
-    SLAVE_HOST="$old_master_container"
+    local old_master_host="$MASTER_HOST" 
+    local old_master_container="$MASTER_CONTAINER" 
+    
+    local old_slave_host="$SLAVE_HOST" 
+    local old_slave_container="$SLAVE_CONTAINER" 
+    
+    CURRENT_ROLE="master" 
+    ROLE="master" 
+    
+    MASTER_HOST="$old_slave_host" 
+    MASTER_CONTAINER="$old_slave_container" 
+    
+    SLAVE_HOST="$old_master_host" 
     SLAVE_CONTAINER="$old_master_container"
 
     cat > "$env_file" <<EOF
@@ -289,7 +331,7 @@ show_promotion_information() {
     echo
     echo "Former Master"
     echo "-------------"
-    echo "Host           : TO BE REINITIALIZED"
+    echo "Host           : $SLAVE_HOST"
     echo "Container      : $SLAVE_CONTAINER"
     echo
     echo "Replication"
@@ -340,8 +382,9 @@ create_replication() {
 
     if ! run_sql "$container" "
         SHOW GRANTS FOR
-        '$REPLICATION_USER'@'$SLAVE_HOST';
-    "; then
+        '$REPLICATION_USER'@'$SLAVE_HOST'; 
+        " >/dev/null 2>&1
+    then
 
         error_exit "Failed to verify replication client."
     fi
@@ -361,3 +404,51 @@ update_environment_after_replication() {
     success "Environment file updated successfully."
 }
 
+### Update environment after rejoin ##
+update_environment_after_rejoin() {
+
+    print_header "Updating environment after rejoin..."
+
+    local env_file="$ENV_FILE"
+
+    CURRENT_ROLE="slave"
+    ROLE="slave"
+
+    # The current server is now the slave.
+    SLAVE_HOST="$CURRENT_HOST"
+
+    # MASTER_HOST and MASTER_CONTAINER already identify
+    # the new master.
+    old_master_container="$MASTER_CONTAINER"
+    MASTER_CONTAINER="$SLAVE_CONTAINER"
+
+    SLAVE_CONTAINER="$old_master_container"
+
+    
+
+    cat > "$env_file" <<EOF
+MYSQL_VERSION=$MYSQL_VERSION
+MYSQL_ROOT_PASSWORD=$MYSQL_ROOT_PASSWORD
+
+CURRENT_ROLE=$CURRENT_ROLE
+CURRENT_HOST=$CURRENT_HOST
+
+REPLICATION_USER=$REPLICATION_USER
+REPLICATION_PASSWORD=$REPLICATION_PASSWORD
+
+MASTER_HOST=$MASTER_HOST
+MASTER_CONTAINER=$MASTER_CONTAINER
+
+SLAVE_HOST=$SLAVE_HOST
+SLAVE_CONTAINER=$SLAVE_CONTAINER
+
+APP_USER=$APP_USER
+APP_PASSWORD=$APP_PASSWORD
+
+CONFIG_FILE=$CONFIG_FILE
+EOF
+
+    chmod 600 "$env_file"
+
+    success "Environment updated successfully."
+}
