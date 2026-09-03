@@ -2,7 +2,7 @@
 
 A Bash-based automation tool for deploying and configuring **MySQL Master–Slave (Master–Replica)** replication using Docker.
 
-The project automates the installation, configuration, and initialization of MySQL replication across **two independent Linux machines**, each hosting its own Docker container. It supports both **MySQL 8.0.35+ and **MySQL 8.4.x**, automatically adapting to version-specific replication syntax.
+The project automates the installation, configuration, and initialization of MySQL replication across **two independent Linux machines**, each hosting its own Docker container. It supports both **MySQL 8.0.35+** and **MySQL 8.4.x**, automatically adapting to version-specific replication syntax.
 
 ---
 

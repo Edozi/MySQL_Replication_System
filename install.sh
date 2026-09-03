@@ -201,7 +201,7 @@ main() {
             ;;
 
         *)
-            error_exit "Unknown action '$ACTION'. Valid actions are : install, build, start, stop, restart, status, remove, rebuild, promote, login, create-replication, rejoin."
+            error_exit "Unknown action '$ACTION'. Valid actions are : install, build, start, stop, restart, status, remove, rebuild, change-roleto-master, login, create-replication, rejoin."
             ;;
 
     esac
