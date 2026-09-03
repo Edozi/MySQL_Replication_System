@@ -14,7 +14,6 @@ The project automates the installation, configuration, and initialization of MyS
 - Master and Slave deployed on separate Linux hosts
 - Automatic replication user creation
 - Optional application user creation
-- Automatic retrieval of Master binary log information
 - Automatic replication configuration
 - Replication verification
 - Idempotent user creation

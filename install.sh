@@ -6,7 +6,7 @@ source scripts/docker.sh
 source scripts/mysql.sh
 source scripts/replication.sh
 
-## Global Container names ##
+## Global Variables ##
 MASTER_CONTAINER="mysql-master"
 SLAVE_CONTAINER="mysql-slave"
 readonly OPERATION_ID="$(date '+%Y%m%d-%H%M%S')"
