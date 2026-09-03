@@ -409,7 +409,7 @@ validate_replica_status() {
         error_exit "Replica SQL thread is not running."
     fi
 
-    success "Replica status is down."
+    success "Replication status is down."
 }
 
 

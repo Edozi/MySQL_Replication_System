@@ -32,24 +32,43 @@ run_sql_value() {
 
 # Wait until MySQL is ready ##
 wait_for_mysql() {
-
+    
     print_header "Waiting for MySQL..."
 
     local container
-
     if [[ "$ROLE" == "master" ]]; then
         container="$MASTER_CONTAINER"
     else
         container="$SLAVE_CONTAINER"
     fi
 
-    until docker exec "$container" \
-        mysql \
-        --no-defaults \
-        -uroot \
-        -p"$MYSQL_ROOT_PASSWORD" \
-        -e "SELECT 1;" >/dev/null 2>&1
-    do
+    local start_time=$(date +%s)
+    local elapsed_time=0
+    local output
+
+    while true; do
+        # Capture stdout and stderr
+        output=$(docker exec "$container" \
+            mysql \
+            --no-defaults \
+            -uroot \
+            -p"$MYSQL_ROOT_PASSWORD" \
+            -e "SELECT 1;" 2>&1)
+        
+        # Check if the query succeeded
+        if [[ $? -eq 0 ]]; then
+            break
+        fi
+
+        # Calculate time elapsed
+        local current_time=$(date +%s)
+        elapsed_time=$(( current_time - start_time ))
+
+        # If 2 minutes (120 seconds) have passed and the error is Access Denied, exit with error
+        if [[ $elapsed_time -ge 120 ]] && echo "$output" | grep -q "Access denied"; then
+            error_exit "Access denied when connecting to MySQL: $output"
+        fi
+
         info "Waiting for MySQL to accept SQL connections. Depending on the version of MySQL, this may take a few minutes..."
         sleep 2
     done

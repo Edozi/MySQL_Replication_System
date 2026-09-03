@@ -138,6 +138,7 @@ bash install.sh \
     --mysql-version 8.0 \
     --root-password rootpassword \
     --master-host 192.168.56.101 \
+    --slave-host 192.168.56.102 \
     --replication-user replicator \
     --replication-password replicationpassword \
 ```
@@ -180,7 +181,7 @@ bash install.sh --action status
 ```
 
 ```
-bash install.sh --action promote
+bash install.sh --action change-roleto-master
 ```
 
 ## Creating a new replication user on the new master
@@ -188,8 +189,8 @@ bash install.sh --action promote
 ```bash
 bash install.sh \
     --role master \
-    --action install \
-    --slave-host 192.168.**.*** \
+    --action create-replication \
+    --slave-host 192.168.**.*** (new slave host IP) \
     --replication-user replicator \
     --replication-password replicationpassword \
 ```
@@ -202,7 +203,7 @@ bash install.sh \
 bash install.sh \
     --role master \
     --action rejoin \
-    --master-host 192.168.x.xxx \
+    --master-host 192.168.x.xxx (new master host IP) \
     --replication-user repluser \
     --replication-password replpassword \
 ```

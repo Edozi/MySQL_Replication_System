@@ -180,7 +180,7 @@ main() {
             apply_role_state
             ;;
 
-        promote)
+        change-roleto-master)
             validate_current_role
             promote_workflow
             ;;
